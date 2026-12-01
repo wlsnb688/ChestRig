@@ -81,9 +81,24 @@ public final class ChestRig {
     }
 
     public static void setWeapon(Player player, int weaponIndex, ItemStack stack) {
-        if (weaponIndex >= 0 && weaponIndex < weaponSlots(player)) {
-            set(getChestplate(player), WEAPON_START + weaponIndex, stack);
+        trySetWeapon(player, weaponIndex, stack);
+    }
+
+    /**
+     * @return true when the stack was written. A weapon index outside the slots unlocked by
+     * the current chestplate, or a missing chestplate, is a no-op that reports false, so
+     * callers that must not lose data can roll back instead of assuming success.
+     */
+    public static boolean trySetWeapon(Player player, int weaponIndex, ItemStack stack) {
+        if (weaponIndex < 0 || weaponIndex >= weaponSlots(player)) {
+            return false;
         }
+        ItemStack chestplate = getChestplate(player);
+        if (chestplate.isEmpty()) {
+            return false;
+        }
+        set(chestplate, WEAPON_START + weaponIndex, stack);
+        return true;
     }
 
     public static int firstWeaponIndex(Player player) {
@@ -162,8 +177,11 @@ public final class ChestRig {
     public static boolean insertWeapon(Player player, ItemStack stack) {
         for (int i = 0; i < weaponSlots(player); i++) {
             if (getWeapon(player, i).isEmpty()) {
-                setWeapon(player, i, stack.copy());
-                stack.setCount(0);
+                ItemStack moved = stack.copy();
+                if (!trySetWeapon(player, i, moved)) {
+                    continue;
+                }
+                stack.shrink(stack.getCount());
                 return true;
             }
         }
@@ -299,13 +317,20 @@ public final class ChestRig {
 
     /** Whether every visible storage slot of this chestplate is empty. */
     public static boolean previewIsEmpty(ItemStack chestplate) {
-        int visible = visibleStorageCount(chestplate);
-        for (int i = 0; i < visible; i++) {
+        return !hasContents(chestplate);
+    }
+
+    /**
+     * Whether any storage slot of this chestplate holds an item, including slots the current
+     * material does not display.
+     */
+    public static boolean hasContents(ItemStack chestplate) {
+        for (int i = 0; i < STORAGE_SIZE; i++) {
             if (!get(chestplate, i).isEmpty()) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     public static void normalize(ItemStack chestplate) {

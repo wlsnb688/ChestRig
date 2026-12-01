@@ -1,7 +1,7 @@
 package com.wlsnb.arrowslot.mixin;
 
-import com.wlsnb.arrowslot.ammo.AmmoSelection;
 import com.wlsnb.arrowslot.ammo.AmmoSlots;
+import com.wlsnb.arrowslot.client.ClientAmmoState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -49,7 +49,10 @@ public abstract class GuiGraphicsMixin {
         }
 
         if (stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem) {
-            int selected = AmmoSelection.selected(player, stack);
+            // Read the client-side mirror only. AmmoSelection#selected writes server-side state
+            // as a side effect, and this runs for every bow drawn in every screen, once per
+            // frame, so it must stay read-only.
+            int selected = ClientAmmoState.selected(player, stack);
             if (selected >= 0) {
                 ItemStack ammo = AmmoSlots.get(player, selected);
                 if (!ammo.isEmpty()) {

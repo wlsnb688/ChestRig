@@ -1,6 +1,7 @@
 package com.wlsnb.arrowslot.ammo;
 
 import com.wlsnb.arrowslot.equipment.BrokenGear;
+import com.wlsnb.arrowslot.equipment.RigWeaponState;
 import com.wlsnb.arrowslot.inventory.ChestRig;
 import com.wlsnb.arrowslot.inventory.ChestRigMaterial;
 import net.minecraft.tags.ItemTags;
@@ -59,7 +60,18 @@ public final class AmmoSlots {
     }
 
     public static ItemStack getHeldWeapon(Player player) {
-        ItemStack mainHand = player.getMainHandItem();
+        // The virtually held rig weapon takes priority; the fakes installed by the auto-eat and
+        // crossbow-reload animations are deliberately skipped, and the real inventory slot is
+        // read directly because getMainHandItem() would return those fakes.
+        ItemStack rigWeapon = RigWeaponState.held(player);
+        if (isWeapon(rigWeapon) && !BrokenGear.isBroken(rigWeapon)) {
+            return rigWeapon;
+        }
+
+        int selected = player.getInventory().selected;
+        ItemStack mainHand = selected >= 0 && selected < 9
+                ? player.getInventory().getItem(selected)
+                : ItemStack.EMPTY;
         if (isWeapon(mainHand) && !BrokenGear.isBroken(mainHand)) {
             return mainHand;
         }

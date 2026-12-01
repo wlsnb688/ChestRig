@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * The chest-rig weapon slot next to the hotbar, using the vanilla offhand-panel sprite.
- * Counters and equipment information are drawn by {@link com.wlsnb.arrowslot.client.hud.HudOverlay}.
+ * Counters and equipment information are drawn by the separate Aux HUD mod.
  */
 public final class RigWeaponHud {
     private static final int PANEL_WIDTH = 29;

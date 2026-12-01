@@ -11,6 +11,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TridentItem;
@@ -120,11 +121,15 @@ public final class RigTridentHandler {
         tag.putInt(TAG_SLOT, slot);
         tag.putUUID(TAG_WEAPON_ID, weaponId);
 
-        level.addFreshEntity(trident);
+        // Only clear the rig slot once the entity really exists; otherwise the trident would
+        // vanish when the level refuses to accept it (entity cap, dimension teardown).
+        if (!level.addFreshEntity(trident)) {
+            return false;
+        }
         level.playSound(null, trident, SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
         player.awardStat(Stats.ITEM_USED.get(stack.getItem()));
 
-        ChestRig.setWeapon(player, slot, ItemStack.EMPTY);
+        ChestRig.trySetWeapon(player, slot, ItemStack.EMPTY);
         RigWeaponController.holdEmptyAfterThrow(player, slot);
         player.inventoryMenu.broadcastChanges();
         return true;
@@ -144,6 +149,24 @@ public final class RigTridentHandler {
             return false;
         }
 
+        // Mirror the vanilla pickup preconditions instead of short-circuiting the whole of
+        // AbstractArrow#playerTouch. Without them a trident could be caught in mid-flight,
+        // and a creative-only trident would be stored instead of being discarded.
+        if (!trident.inGround && !trident.isNoPhysics()) {
+            return false;
+        }
+        if (trident.shakeTime > 0) {
+            return false;
+        }
+        AbstractArrow.Pickup pickup = trident.pickup;
+        if (pickup == AbstractArrow.Pickup.DISALLOWED) {
+            return false;
+        }
+        if (pickup == AbstractArrow.Pickup.CREATIVE_ONLY) {
+            // Vanilla destroys creative-only arrows on touch without giving them back.
+            return !player.hasInfiniteMaterials();
+        }
+
         ItemStack picked = trident.getPickupItemStackOrigin().copy();
         if (picked.isEmpty() || !(picked.getItem() instanceof TridentItem)) {
             return false;
@@ -161,7 +184,9 @@ public final class RigTridentHandler {
             return false;
         }
 
-        ChestRig.setWeapon(player, slot, picked);
+        if (!ChestRig.trySetWeapon(player, slot, picked)) {
+            return false;
+        }
         RigWeaponController.resumeHeldAfterPickup(player, slot, picked);
         player.inventoryMenu.broadcastChanges();
         trident.discard();

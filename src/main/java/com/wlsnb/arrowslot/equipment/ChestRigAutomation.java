@@ -3,10 +3,12 @@ package com.wlsnb.arrowslot.equipment;
 import com.wlsnb.arrowslot.compat.AppleSkinFoodCompat;
 import com.wlsnb.arrowslot.inventory.ChestRig;
 import com.wlsnb.arrowslot.network.ModNetwork;
+import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
@@ -164,7 +166,7 @@ public final class ChestRigAutomation {
         float healthAtStart = player.getHealth();
         boolean finishesHealing = HEALING.contains(id)
                 && ModList.get().isLoaded("appleskin")
-                && healthAtStart + AppleSkinFoodCompat.estimatedHealthIncrement(player, food) >= player.getMaxHealth();
+                && healthAtStart + AppleSkinFoodCompat.estimatedHealthIncrement(player, stack, food) >= player.getMaxHealth();
         EatState state = new EatState(storage, stack.copyWithCount(1), player.tickCount, duration,
                 healthAtStart, finishesHealing);
         EATING.put(id, state);
@@ -175,7 +177,13 @@ public final class ChestRigAutomation {
 
     private static void complete(ServerPlayer player, UUID id, EatState state) {
         FoodProperties food = state.food.get(DataComponents.FOOD);
-        int storage = findMatchingFoodSlot(player, state.food);
+        // Prefer the slot the meal was chosen from, so the "best food" pick is the one eaten.
+        // Fall back to the first matching slot only when that slot no longer holds the same
+        // food (moved, merged or consumed while the animation played).
+        int storage = storageWithSameFood(player, state.storage, state.food);
+        if (storage < 0) {
+            storage = findMatchingFoodSlot(player, state.food);
+        }
         if (food == null || storage < 0) {
             cancel(player, id);
             return;
@@ -190,6 +198,9 @@ public final class ChestRigAutomation {
         if (!leftover.isEmpty() && !player.getInventory().add(leftover)) {
             player.drop(leftover, false);
         }
+        // Count the meal like a manual one so item statistics and consume triggers stay correct.
+        player.awardStat(Stats.ITEM_USED.get(state.food.getItem()));
+        CriteriaTriggers.CONSUME_ITEM.trigger(player, state.food.copyWithCount(1));
 
         player.inventoryMenu.broadcastChanges();
         NEXT_EAT.put(id, player.tickCount + EAT_COOLDOWN_TICKS);
@@ -249,7 +260,7 @@ public final class ChestRigAutomation {
                 continue;
             }
             float healing = healingPriority
-                    ? AppleSkinFoodCompat.estimatedHealthIncrement(player, food)
+                    ? AppleSkinFoodCompat.estimatedHealthIncrement(player, stack, food)
                     : 0.0F;
             if (bestStorage < 0
                     || healing > bestHealing
@@ -274,6 +285,15 @@ public final class ChestRigAutomation {
             }
         }
         return -1;
+    }
+
+    /** @return {@code storage} when it still holds the same food, otherwise {@code -1}. */
+    private static int storageWithSameFood(ServerPlayer player, int storage, ItemStack food) {
+        if (storage < ChestRig.FOOD_START || storage >= ChestRig.FOOD_START + foodSlots(player)) {
+            return -1;
+        }
+        ItemStack stack = ChestRig.get(ChestRig.getChestplate(player), storage);
+        return !stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, food) ? storage : -1;
     }
 
     private static boolean isGoldenApple(ItemStack stack) {

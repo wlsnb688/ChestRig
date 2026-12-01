@@ -87,31 +87,62 @@ public final class CrossbowMagazine {
     }
 
     public static void manualReload(ServerPlayer player) {
-        ItemStack weapon = AmmoSlots.getHeldWeapon(player);
+        manualReload(player, AmmoSlots.getHeldWeapon(player));
+    }
+
+    /**
+     * Starts a reload for the given crossbow.
+     *
+     * <p>The caller passes the stack it actually used, so right-clicking the offhand crossbow
+     * reloads that one instead of the main-hand crossbow. When that stack is the virtual rig
+     * weapon the reload has to target the chestplate copy instead, because mutations to the
+     * virtual stack are discarded on the next tick sync.</p>
+     */
+    public static void manualReload(ServerPlayer player, ItemStack weapon) {
         if (!CrossbowEnchantments.isCrossbow(weapon) || BrokenGear.isBroken(weapon)) {
             return;
         }
-        CrossbowEnchantments.normalize(player, weapon);
-        if (CrossbowEnchantments.isInstantLoad(player, weapon)
-                || AmmoSelection.peekSelected(player, weapon).isEmpty()) {
+        if (player.isSpectator()) {
             return;
         }
-        if (!prepareManualReload(player, weapon)) {
+
+        // A rig weapon is exposed through the player as a copy; work on the stored stack so the
+        // magazine and any normalization actually reach the chestplate.
+        ItemStack target = rigWeaponFor(player, weapon);
+        CrossbowEnchantments.normalize(player, target);
+        if (CrossbowEnchantments.isInstantLoad(player, target)
+                || AmmoSelection.peekSelected(player, target).isEmpty()) {
+            return;
+        }
+        if (!prepareManualReload(player, target)) {
             return;
         }
         player.inventoryMenu.broadcastChanges();
 
-        if (player.isUsingItem() && CrossbowEnchantments.isCrossbow(player.getUseItem())) {
+        if (player.isUsingItem() && !CrossbowEnchantments.isCrossbow(player.getUseItem())) {
+            // Do not interrupt eating, drinking, shielding or another real item use.
+            return;
+        }
+        if (player.isUsingItem()) {
             player.stopUsingItem();
         }
-        UUID weaponId = ensureWeaponId(weapon);
-        int charge = CrossbowItem.getChargeDuration(weapon, player);
-        int interval = CrossbowEnchantments.loadInterval(player, weapon);
+        UUID weaponId = ensureWeaponId(target);
+        int charge = CrossbowItem.getChargeDuration(target, player);
+        int interval = CrossbowEnchantments.loadInterval(player, target);
         MANUAL_LOADS.put(player.getUUID(), new ManualLoad(
                 player.tickCount + charge, interval, weaponId));
-        ModNetwork.syncCrossbowLoad(player, true, weapon, visualDuration(player, weapon));
+        ModNetwork.syncCrossbowLoad(player, true, target, visualDuration(player, target));
         playLoadStartSound(player);
         player.setSprinting(false);
+    }
+
+    /**
+     * Returns the chestplate copy of a virtually held rig crossbow, or the given stack
+     * unchanged when it is a normal inventory item.
+     */
+    private static ItemStack rigWeaponFor(ServerPlayer player, ItemStack weapon) {
+        int slot = rigWeaponSlot(player, weapon.get(ModDataComponents.WEAPON_ID.get()));
+        return slot < 0 ? weapon : ChestRig.getWeapon(player, slot);
     }
 
     private static boolean prepareManualReload(ServerPlayer player, ItemStack stack) {
@@ -174,7 +205,10 @@ public final class CrossbowMagazine {
             return;
         }
 
-        ItemStack weapon = AmmoSlots.getHeldWeapon(player);
+        // Resolve the crossbow by the id recorded when the reload started. Re-reading the held
+        // weapon would reload whichever crossbow happens to be in the main hand now, which can
+        // differ from the one the player right-clicked (offhand crossbow, rig weapon).
+        ItemStack weapon = AmmoSelection.findWeapon(player, manual.weaponId());
         UUID weaponId = weapon.get(ModDataComponents.WEAPON_ID.get());
         if (!CrossbowEnchantments.isCrossbow(weapon) || BrokenGear.isBroken(weapon)
                 || CrossbowEnchantments.isInstantLoad(player, weapon)
@@ -193,12 +227,44 @@ public final class CrossbowMagazine {
             endManualLoad(player, playerId);
             return;
         }
+        // loadOne mutated the stack we resolved; a rig weapon was resolved as a copy, so push
+        // the loaded magazine back into the chestplate.
+        writeBack(player, manual.weaponId(), weapon);
         if (isFull(player, weapon) || AmmoSelection.peekSelected(player, weapon).isEmpty()) {
             endManualLoad(player, playerId);
         } else {
             MANUAL_LOADS.put(playerId, new ManualLoad(
                     player.tickCount + manual.interval(), manual.interval(), weaponId));
         }
+    }
+
+    /**
+     * Pushes a mutated crossbow back to wherever it lives. Inventory stacks are mutated in
+     * place already; a rig weapon was resolved as a copy, so it has to be written back.
+     */
+    private static void writeBack(ServerPlayer player, UUID weaponId, ItemStack weapon) {
+        if (weaponId == null || weapon.isEmpty()) {
+            return;
+        }
+        int slot = rigWeaponSlot(player, weaponId);
+        if (slot >= 0) {
+            ChestRig.trySetWeapon(player, slot, weapon);
+        }
+    }
+
+    /** @return the rig weapon slot holding this weapon id, or {@code -1}. */
+    private static int rigWeaponSlot(ServerPlayer player, UUID weaponId) {
+        if (weaponId == null) {
+            return -1;
+        }
+        for (int i = 0; i < ChestRig.weaponSlots(player); i++) {
+            ItemStack stack = ChestRig.getWeapon(player, i);
+            if (CrossbowEnchantments.isCrossbow(stack)
+                    && weaponId.equals(stack.get(ModDataComponents.WEAPON_ID.get()))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static void endManualLoad(ServerPlayer player, UUID playerId) {

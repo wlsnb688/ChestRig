@@ -2,7 +2,6 @@ package com.wlsnb.arrowslot.client;
 
 import com.wlsnb.arrowslot.ArrowSlotMod;
 import com.wlsnb.arrowslot.ammo.AmmoSlots;
-import com.wlsnb.arrowslot.client.hud.HudConfigScreen;
 import com.wlsnb.arrowslot.equipment.AutoEatVisualState;
 import com.wlsnb.arrowslot.equipment.CrossbowLoadVisualState;
 import com.wlsnb.arrowslot.equipment.RigWeaponState;
@@ -88,9 +87,6 @@ public final class ClientEvents {
                     RigWeaponActionPayload.SELECT_G,
                     0
             ));
-        }
-        while (KeyBindings.HUD_CONFIG.consumeClick()) {
-            minecraft.setScreen(new HudConfigScreen());
         }
         while (KeyBindings.RELOAD_CROSSBOW.consumeClick()) {
             PacketDistributor.sendToServer(new RigWeaponActionPayload(

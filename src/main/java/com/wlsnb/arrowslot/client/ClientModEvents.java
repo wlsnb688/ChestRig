@@ -2,14 +2,16 @@ package com.wlsnb.arrowslot.client;
 
 import com.wlsnb.arrowslot.ArrowSlotMod;
 import com.wlsnb.arrowslot.ammo.AmmoSelection;
-import com.wlsnb.arrowslot.client.hud.HudOverlay;
+import com.wlsnb.arrowslot.compat.AuxHudIntegration;
 import com.wlsnb.arrowslot.compat.ChestRigContentsTooltip;
 import com.wlsnb.arrowslot.inventory.RigContentsTooltip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -88,6 +90,20 @@ public final class ClientModEvents {
     }
 
     @SubscribeEvent
+    public static void onClientSetup(FMLClientSetupEvent event) {
+        // Aux HUD is optional. The side chest rig counters are registered through its public
+        // counter API, and the integration class is only loaded when that mod is installed.
+        // A missing or incompatible Aux HUD must never break Chest Rig itself.
+        if (ModList.get().isLoaded("auxhud")) {
+            try {
+                AuxHudIntegration.register();
+            } catch (RuntimeException | LinkageError ignored) {
+                // Counters stay absent on an incompatible Aux HUD; the rest of the mod works.
+            }
+        }
+    }
+
+    @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         // Opening a world also fires LoggingOut from Minecraft#disconnect, and the event
         // can carry a null player. Only clear per-player state when there is one.
@@ -98,6 +114,8 @@ public final class ClientModEvents {
             CrossbowLoadVisualState.clear(event.getPlayer());
         }
         RigWeaponClientState.reset();
+        // Clearing does not depend on the player, which can be null here.
+        ClientAmmoState.clearAll();
     }
 
     @SubscribeEvent
@@ -116,11 +134,7 @@ public final class ClientModEvents {
                 ResourceLocation.fromNamespaceAndPath(ArrowSlotMod.MOD_ID, "ammo_hud"),
                 AmmoHud::render
         );
-        // Built-in HUD: inventory, vanilla-style effects, armor and hands/counters panels.
-        event.registerAboveAll(
-                ResourceLocation.fromNamespaceAndPath(ArrowSlotMod.MOD_ID, "inventory_hud"),
-                (guiGraphics, deltaTracker) -> HudOverlay.render(guiGraphics)
-        );
+        // The optional inventory/effects/armor/hands HUD lives in the separate Aux HUD mod.
         event.registerAboveAll(
                 ResourceLocation.fromNamespaceAndPath(ArrowSlotMod.MOD_ID, "rig_weapon_hud"),
                 (guiGraphics, deltaTracker) -> RigWeaponHud.render(guiGraphics)

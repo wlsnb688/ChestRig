@@ -1,6 +1,7 @@
 package com.wlsnb.arrowslot.recipe;
 
 import com.wlsnb.arrowslot.equipment.BrokenGear;
+import com.wlsnb.arrowslot.inventory.ChestRig;
 import com.wlsnb.arrowslot.registry.ModRecipes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -41,6 +42,14 @@ public final class GearRepairRecipe extends CustomRecipe {
             return false;
         }
         if (!BrokenGear.isBroken(first) && !BrokenGear.isBroken(second)) {
+            return false;
+        }
+
+        // The result is a copy of the first stack, so the second stack's components are
+        // discarded. For a chestplate that would destroy everything stored in its rig.
+        // Only combine when the consumed chestplate has an empty rig; otherwise the player
+        // has to empty it first.
+        if (BrokenGear.isChestplate(first) && ChestRig.hasContents(second)) {
             return false;
         }
 

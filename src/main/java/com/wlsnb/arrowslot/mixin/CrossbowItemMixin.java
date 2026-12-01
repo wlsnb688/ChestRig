@@ -27,6 +27,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Multi-load crossbow behavior. An empty crossbow starts a server-timed reload session on
  * use; the session loads one bolt per interval after the charge, while a loaded crossbow
  * follows vanilla shooting. The fake client animation is driven by a payload.
+ *
+ * <p>The reload is not a vanilla item use, so attacking does not cancel it. Taking damage
+ * does: the reload ends immediately, which is why players are expected to reload from cover.</p>
  */
 @SuppressWarnings("deprecation")
 @Mixin(CrossbowItem.class)
@@ -62,7 +65,9 @@ public abstract class CrossbowItemMixin {
         }
 
         if (level instanceof net.minecraft.server.level.ServerLevel && player instanceof ServerPlayer serverPlayer) {
-            CrossbowMagazine.manualReload(serverPlayer);
+            // Pass the stack that was actually used. Resolving the held weapon again would
+            // reload the main-hand crossbow when the player right-clicks the offhand one.
+            CrossbowMagazine.manualReload(serverPlayer, stack);
         }
         cir.setReturnValue(InteractionResultHolder.consume(stack));
     }
@@ -94,15 +99,28 @@ public abstract class CrossbowItemMixin {
         }
 
         FIRING.set(true);
+        boolean shot = false;
         try {
             stack.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.of(volley));
             ((CrossbowItem) (Object) this).performShooting(level, shooter, hand, stack, power, uncertainty, target);
+            // Vanilla fires the charged projectiles and then clears the component. Another mod
+            // cancelling onArrowLoose makes it return before that, so the component still holds
+            // the volley. Only consume the bolt in that case if it was really fired.
+            ChargedProjectiles after = stack.get(DataComponents.CHARGED_PROJECTILES);
+            shot = after == null || after.isEmpty();
         } finally {
             FIRING.set(false);
-            if (remaining.isEmpty()) {
+            List<ItemStack> restored = new ArrayList<>(remaining.size() + 1);
+            if (!shot) {
+                // The shot was blocked: put the bolt back so it is not lost.
+                restored.addAll(loaded);
+            } else {
+                restored.addAll(remaining);
+            }
+            if (restored.isEmpty()) {
                 stack.remove(DataComponents.CHARGED_PROJECTILES);
             } else {
-                stack.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.of(remaining));
+                stack.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.of(restored));
             }
             player.inventoryMenu.broadcastChanges();
         }

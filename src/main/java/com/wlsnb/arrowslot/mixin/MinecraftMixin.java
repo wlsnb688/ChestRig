@@ -35,4 +35,23 @@ public abstract class MinecraftMixin {
             ));
         }
     }
+
+    /**
+     * While a rig weapon is virtually held, vanilla would toss the real hotbar stack: the
+     * drop flow asks the inventory for its selected stack, which this mod does not replace.
+     * Swallow the key locally and let the server drop the rig weapon instead.
+     */
+    @Inject(method = "handleKeybinds", at = @At("HEAD"))
+    private void arrowslot$rigWeaponDropKey(CallbackInfo ci) {
+        Minecraft minecraft = (Minecraft) (Object) this;
+        if (minecraft.player == null || !RigWeaponClientState.isActive()) {
+            return;
+        }
+        while (minecraft.options.keyDrop.consumeClick()) {
+            PacketDistributor.sendToServer(new RigWeaponActionPayload(
+                    RigWeaponActionPayload.DROP,
+                    0
+            ));
+        }
+    }
 }

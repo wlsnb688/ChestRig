@@ -107,6 +107,18 @@ public final class RigWeaponState {
         }
     }
 
+    /**
+     * Records the rig stack that the virtual hand was synced from. The server controller
+     * calls this whenever it refreshes {@link #held} straight from the chestplate, so the
+     * next {@link #save} only writes back changes the virtual stack made itself.
+     */
+    public static void markSaved(Player player) {
+        State state = STATES.get(PlayerKey.of(player));
+        if (state != null && state.active) {
+            state.lastSaved = state.held.copy();
+        }
+    }
+
     public static void setIndex(Player player, int index) {
         State state = STATES.get(PlayerKey.of(player));
         if (state != null) {
@@ -135,6 +147,10 @@ public final class RigWeaponState {
     /**
      * Writes a changed held stack back to the chestplate. Returns true when the chestplate
      * contents changed, so the caller can broadcast the equipment slot.
+     *
+     * <p>The caller must have verified that the rig slot still holds the stack this state
+     * was synced from; see {@link #isSlotUnchanged}. Writing back unconditionally would
+     * overwrite a weapon another part of the inventory put into the slot in the meantime.</p>
      */
     public static boolean save(Player player) {
         State state = STATES.get(PlayerKey.of(player));
@@ -143,7 +159,9 @@ public final class RigWeaponState {
         }
 
         if (state.held.isEmpty()) {
-            ChestRig.setWeapon(player, state.index, ItemStack.EMPTY);
+            if (!ChestRig.trySetWeapon(player, state.index, ItemStack.EMPTY)) {
+                return false;
+            }
             state.active = false;
             state.gMode = false;
             state.lastSaved = ItemStack.EMPTY;
@@ -151,12 +169,64 @@ public final class RigWeaponState {
         }
 
         if (!ItemStack.matches(state.held, state.lastSaved)) {
-            ChestRig.setWeapon(player, state.index, state.held);
+            // A failed write (for example the new chestplate has fewer weapon slots) must not
+            // update lastSaved, otherwise the change would be silently dropped.
+            if (!ChestRig.trySetWeapon(player, state.index, state.held)) {
+                return false;
+            }
             state.lastSaved = state.held.copy();
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * Whether the rig slot still contains the stack this virtual hand was synced from.
+     *
+     * <p>While a rig weapon is held the inventory row stays live: the player can open the
+     * inventory and put a different weapon into the same storage index. Writing the virtual
+     * stack back after that would overwrite and destroy the new item, and duplicate the one
+     * that was carried out. Callers therefore check identity before saving.</p>
+     */
+    public static boolean isSlotUnchanged(Player player, ItemStack stored) {
+        State state = STATES.get(PlayerKey.of(player));
+        if (state == null || !state.active) {
+            return false;
+        }
+        if (state.pendingEmpty) {
+            // After a throw the slot is expected to be empty until the trident comes back.
+            return stored.isEmpty();
+        }
+        if (state.lastSaved.isEmpty()) {
+            return stored.isEmpty();
+        }
+        return !stored.isEmpty() && ItemStack.matches(stored, state.lastSaved);
+    }
+
+    /**
+     * Reloads the virtual stack from the rig. Used when the slot changed underneath the
+     * virtual hand (an enchantment was normalized, or the player swapped the weapon).
+     *
+     * @return true when the virtual stack changed
+     */
+    public static boolean refreshFromRig(Player player, ItemStack stored) {
+        State state = STATES.get(PlayerKey.of(player));
+        if (state == null || !state.active) {
+            return false;
+        }
+        ItemStack next = stored.isEmpty() ? ItemStack.EMPTY : stored.copy();
+        if (ItemStack.matches(next, state.held)) {
+            state.lastSaved = next;
+            return false;
+        }
+        state.held = next;
+        state.lastSaved = next.copy();
+        state.pendingEmpty = next.isEmpty();
+        if (state.pendingEmpty) {
+            state.gMode = false;
+        }
+        return true;
     }
 
     public static void clear(Player player) {

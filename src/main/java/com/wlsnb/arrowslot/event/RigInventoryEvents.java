@@ -6,6 +6,7 @@ import com.wlsnb.arrowslot.equipment.RigWeaponController;
 import com.wlsnb.arrowslot.inventory.ChestRig;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -18,6 +19,8 @@ import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+
+import java.util.UUID;
 
 /**
  * Inventory feedback for the chest rig: pickup routing and right-click storage.
@@ -39,15 +42,22 @@ public final class RigInventoryEvents {
             return;
         }
 
+        // Pre fires before vanilla has checked the pickup delay or the targeted player, so a
+        // rig would otherwise vacuum up items the player just dropped, items still protected
+        // after a death, and drops reserved for someone else.
+        if (!arrowslot$isPickableBy(player, itemEntity)) {
+            return;
+        }
+
         if (AmmoSlots.isArrow(stack)) {
             int moved = ChestRig.insertArrows(player, stack, false);
-            finishPickup(event, itemEntity, stack, moved > 0);
+            finishPickup(event, itemEntity, player, moved > 0);
             return;
         }
 
         if (stack.has(DataComponents.FOOD)) {
             int moved = ChestRig.insertFood(player, stack, false);
-            finishPickup(event, itemEntity, stack, moved > 0);
+            finishPickup(event, itemEntity, player, moved > 0);
             return;
         }
 
@@ -60,7 +70,16 @@ public final class RigInventoryEvents {
         }
 
         int moved = ChestRig.insertUniversal(player, stack);
-        finishPickup(event, itemEntity, stack, moved > 0);
+        finishPickup(event, itemEntity, player, moved > 0);
+    }
+
+    /** Mirrors the vanilla checks that run after {@code ItemEntityPickupEvent.Pre}. */
+    private static boolean arrowslot$isPickableBy(Player player, ItemEntity entity) {
+        if (entity.hasPickUpDelay()) {
+            return false;
+        }
+        UUID target = entity.getTarget();
+        return target == null || target.equals(player.getUUID());
     }
 
     @SubscribeEvent
@@ -108,14 +127,21 @@ public final class RigInventoryEvents {
         event.setCancellationResult(InteractionResult.SUCCESS);
     }
 
-    private static void finishPickup(ItemEntityPickupEvent.Pre event, ItemEntity itemEntity, ItemStack stack,
+    private static void finishPickup(ItemEntityPickupEvent.Pre event, ItemEntity itemEntity, ServerPlayer player,
                                      boolean moved) {
         if (!moved) {
             return;
         }
-        if (stack.isEmpty()) {
-            // Only suppress the vanilla pickup when the whole stack was moved. A partial
-            // merge leaves the remainder for the normal inventory pickup.
+        if (itemEntity.getItem().isEmpty()) {
+            // Only suppress the vanilla pickup when the whole stack was moved. A partial merge
+            // leaves the remainder for the normal inventory pickup.
+            //
+            // Cancelling the pickup also skips the vanilla code that awards the pickup stat and
+            // runs the entity's pickup hook, so replicate those first. Without this, arrows and
+            // food routed into the rig would never count towards item statistics.
+            ItemStack picked = itemEntity.getItem();
+            player.awardStat(Stats.ITEM_PICKED_UP.get(picked.getItem()), picked.getCount());
+            player.onItemPickup(itemEntity);
             itemEntity.discard();
             event.setCanPickup(TriState.FALSE);
         }

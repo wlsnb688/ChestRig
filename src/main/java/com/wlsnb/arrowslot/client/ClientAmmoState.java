@@ -97,7 +97,7 @@ public final class ClientAmmoState {
         if (id != null) {
             SELECTIONS.put(id, next);
         }
-        PacketDistributor.sendToServer(new SelectAmmoPayload(next));
+        PacketDistributor.sendToServer(SelectAmmoPayload.of(weapon, next));
     }
 
     /**
@@ -135,7 +135,7 @@ public final class ClientAmmoState {
         if (id != null) {
             SELECTIONS.put(id, next);
         }
-        PacketDistributor.sendToServer(new SelectAmmoPayload(next));
+        PacketDistributor.sendToServer(SelectAmmoPayload.of(weapon, next));
     }
 
     /**
@@ -168,7 +168,7 @@ public final class ClientAmmoState {
             }
         }
 
-        PacketDistributor.sendToServer(new SelectAmmoPayload(-1));
+        PacketDistributor.sendToServer(SelectAmmoPayload.of(weapon, -1));
         return true;
     }
 
@@ -196,12 +196,21 @@ public final class ClientAmmoState {
     }
 
     public static void reset() {
-        // Keep the UUID -> selection map across dimension travel and respawn. The player
-        // object can briefly be null during those transitions, and the server preserves
-        // its selections there. Stale entries are harmless (UUIDs are unique per weapon)
-        // and are overwritten by the server's initial sync after a reconnect.
+        // The UUID -> selection map is kept across dimension travel and respawn: the player
+        // object can briefly be null during those transitions and the server preserves its
+        // selections there. Entries are cleared when leaving the world, see clearAll().
         hudVisible = false;
         quickHudUntil = 0L;
+    }
+
+    /**
+     * Drops every cached selection. Called when the client leaves a world: the ids are unique
+     * per session, so nothing from the previous connection can ever be matched again and the
+     * entries would only accumulate.
+     */
+    public static void clearAll() {
+        SELECTIONS.clear();
+        reset();
     }
 
     private static void ensureVisibleSelection(Player player, ItemStack weapon) {
@@ -220,6 +229,6 @@ public final class ClientAmmoState {
         if (id != null) {
             SELECTIONS.put(id, next);
         }
-        PacketDistributor.sendToServer(new SelectAmmoPayload(next));
+        PacketDistributor.sendToServer(SelectAmmoPayload.of(weapon, next));
     }
 }

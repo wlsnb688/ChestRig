@@ -9,7 +9,7 @@ displayName="${mod_name}"
 authors="wlsnb"
 logoFile="icon.png"
 description='''
-Adds chestplate-mounted chest rigs with weapon, arrow, food and universal slots, and lets bow/crossbow users choose which ammo slot each weapon uses while sneaking. Also keeps zero-durability gear repairable and adds broken-gear death and repair rules.
+Adds chestplate-mounted chest rigs with weapon, arrow, food and universal slots, and lets bow/crossbow users choose which ammo slot each weapon uses while sneaking. Also keeps zero-durability gear repairable and adds broken-gear death and repair rules. Chest Rig runs on its own; when the optional Aux HUD mod is installed, Chest Rig registers the rig arrow and food counters through the Aux HUD public API.
 '''
 
 [[mixins]]
@@ -31,6 +31,15 @@ type="required"
 versionRange="${minecraft_version_range}"
 ordering="NONE"
 side="BOTH"
+
+# Optional: the side chest rig counters are registered through the Aux HUD public API.
+# Without Aux HUD the mod runs normally and simply shows no side counters.
+[[dependencies.${mod_id}]]
+modId="auxhud"
+type="optional"
+versionRange="[0,)"
+ordering="NONE"
+side="CLIENT"
 
 [[dependencies.${mod_id}]]
 modId="inventoryhud"

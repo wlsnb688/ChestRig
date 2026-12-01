@@ -16,6 +16,7 @@ import net.minecraft.world.level.GameRules;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.ItemAttributeModifierEvent;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
@@ -35,12 +36,16 @@ public final class CommonEvents {
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            // Normalize crossbow enchantments first. The virtual rig weapon is written back to
+            // the chestplate at the end of RigWeaponController.tick, so normalizing afterwards
+            // would leave the virtual copy stale and later write the old components back over
+            // the normalized stack.
+            CrossbowMagazine.tick(player);
             // Persist a damaged/consumed virtual rig weapon before scanning weapon ids,
             // otherwise the rig copy and the held copy could receive different ids.
             RigWeaponController.tick(player);
             AmmoSelection.tick(player);
             BrokenGear.tickTemporaryBinding(player);
-            CrossbowMagazine.tick(player);
             ChestRigAutomation.tick(player);
         }
     }
@@ -80,7 +85,10 @@ public final class CommonEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             RigWeaponController.restoreForTransition(player);
             CrossbowMagazine.stopReload(player);
-            ChestRigAutomation.cancel(player);
+            // Cooldowns are absolute tick counters, and a dimension change may hand the player
+            // a fresh ServerPlayer whose tickCount restarts at zero. Keeping the old deadlines
+            // would suppress auto-eating and crossbow reloads for far too long.
+            ChestRigAutomation.clear(player);
         }
     }
 
@@ -105,6 +113,38 @@ public final class CommonEvents {
         event.setItemSwappedToMainHand(offhand);
         event.setItemSwappedToOffHand(hotbar);
         RigWeaponController.restoreForTransition(player);
+    }
+
+    /**
+     * Server-side safety net for the drop key.
+     *
+     * <p>While a rig weapon is virtually held, vanilla's toss flow reads
+     * {@code inventory.getSelected()} and would throw the real hotbar stack even though the
+     * player sees the rig weapon in hand. The client swallows the key and sends an explicit
+     * drop action; this handler covers the paths that never reach that key handling (a
+     * rebound key, another mod, or a custom drop packet) so a stray real item is still
+     * protected. The toss is cancelled and the rig weapon is dropped in its place.</p>
+     */
+    @SubscribeEvent
+    public static void onItemToss(ItemTossEvent event) {
+        if (!(event.getPlayer() instanceof ServerPlayer player) || !RigWeaponController.isActive(player)) {
+            return;
+        }
+        if (RigWeaponState.isPending(player)) {
+            // Nothing is held after a trident throw; keep the real hotbar safe.
+            event.setCanceled(true);
+            return;
+        }
+
+        ItemEntity entity = event.getEntity();
+        ItemStack tossed = entity.getItem();
+        if (!tossed.isEmpty() && ItemStack.matches(tossed, RigWeaponState.held(player))) {
+            // This already is the rig weapon; let it through.
+            return;
+        }
+
+        event.setCanceled(true);
+        RigWeaponController.dropHeldWeapon(player, player.isShiftKeyDown());
     }
 
     @SubscribeEvent

@@ -69,7 +69,36 @@ if (versionSourceRoot.asFile.isDirectory()) {
     sourceSets.main.resources.srcDir(versionSourceRoot.dir('resources'))
 }
 
+// ---------------------------------------------------------------------------
+// Optional Aux HUD integration.
+//
+// Chest Rig registers its side counters through the Aux HUD public counter API. Aux HUD is an
+// OPTIONAL dependency on both sides:
+//
+//   runtime  - the integration class is loaded only after a ModList check, so the mod runs
+//              normally without Aux HUD and simply shows no side counters.
+//   compile  - the API signatures have to exist. src/main/java/com/wlsnb/auxhud/api holds
+//              signature-only stand-ins that are EXCLUDED from the mod jar, so this project
+//              builds on its own and never ships or shadows Aux HUD's own classes.
+//
+// When the built Aux HUD jar is available (built `gradle build` in ../AuxHud, or point
+// -Paux_hud_jar=<dir> at a directory containing aux_hud-*.jar) it is added to the compile
+// classpath as well, so any drift from the real API shows up as a compile error.
+// ---------------------------------------------------------------------------
+def auxHudJarDir = (findProperty('aux_hud_jar') ?: '../AuxHud/build/libs').toString()
+def auxHudApi = fileTree(dir: auxHudJarDir, include: 'aux_hud-*.jar')
+if (auxHudApi.isEmpty()) {
+    logger.lifecycle("Aux HUD API jar not found under " + auxHudJarDir
+            + "; compiling the optional integration against the bundled API stand-ins. "
+            + "Build the AuxHud project to verify against the real API.")
+}
+
 dependencies {
+    // Real Aux HUD public API when it is available. Optional at runtime either way.
+    if (!auxHudApi.isEmpty()) {
+        compileOnly files(auxHudApi)
+    }
+
     // Jade base support is kept as before. The chest-rig counter integration now lives in
     // the client HUD instead, but the Jade dependency stays available for future use.
     compileOnly "maven.modrinth:jade:eYz2YBGT"
@@ -272,6 +301,9 @@ tasks.named('jar', Jar) {
     // The development metadata copy also lands in classes/java/main; the generated
     // resources copy is identical, so keep only one entry in the final jar.
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    // The Aux HUD API stand-ins only exist so this project compiles without the Aux HUD jar.
+    // Shipping them would shadow the real classes and could break Aux HUD itself.
+    exclude 'com/wlsnb/auxhud/**'
     manifest {
         attributes([
                 'Specification-Title'     : mod_name,

@@ -2,6 +2,8 @@
 
 Chest Rig is a NeoForge mod for **Minecraft 1.21.1** that turns any vanilla chestplate into a compact chest rig. Weapon, arrow, food and universal storage are part of the chestplate, so there is no separate rig item to craft or carry.
 
+This project covers the chestplate extension only. The leaf-drop rules and the auxiliary HUD were split into the separate **Leaf Drops** and **Aux HUD** mods.
+
 ## Requirements
 
 | Item | Version |
@@ -9,7 +11,8 @@ Chest Rig is a NeoForge mod for **Minecraft 1.21.1** that turns any vanilla ches
 | Minecraft | 1.21.1 |
 | NeoForge | 21.1.267 or newer 21.1.x |
 | Java | 21 |
-| Optional | AppleSkin: low-health auto-eating and nutrition display |
+| Optional | AppleSkin: low-health auto-eating and rig food nutrition display |
+| Optional | Aux HUD: side panel with the rig arrow and food totals |
 
 Install Chest Rig on **both the client and the server**. It is incompatible with **Inventory HUD+**; remove that mod before launching.
 
@@ -49,11 +52,14 @@ Rig contents stay inside the chestplate when it is removed or dropped. Hover a c
 | Cycle ammo while sneaking with a bow/crossbow | Scroll wheel |
 | Previous / next ammo slot | Mouse button 5 / 4 |
 | Reset ammo selection | Middle click |
-| Open HUD settings | `O` |
-| Manually reload the held crossbow | `B` |
+| Manually reload the held crossbow | `X` |
 | Store arrows, sword or axe in the rig | Right-click the item |
+| Drop the rig weapon (while it is selected) | `Q`, hold Shift for the whole stack |
 
 All keys can be rebound in **Options -> Controls -> Chest Rig**.
+
+While a rig weapon is selected, `Q` drops **that** weapon from the chest rig and never the
+real hotbar item, even though the hotbar keeps showing its original stack.
 
 ## Ammo and rig weapon
 
@@ -66,24 +72,32 @@ All keys can be rebound in **Options -> Controls -> Chest Rig**.
 
 ### Crossbow magazine
 
-- A crossbow can hold up to eight matching arrows. Right-click an empty crossbow or press `B` to start an automatic reload; it plays the charge animation and is not interrupted by attacking.
+- A crossbow can hold up to eight matching arrows. Right-click an empty crossbow or press `X` to start an automatic reload; it plays the charge animation and keeps loading while you attack.
 - After one charge delay, bolts load every 0.2 seconds, or every 0.1 seconds with Quick Charge, until full. Loading applies the vanilla movement slowdown and prevents sprinting.
 - Each attack fires one loaded bolt; Multishot still adds its extra projectiles.
-- Starting a reload while full or with a different arrow drops the loaded arrows. Damage interrupts a reload.
+- Starting a reload while full or with a different arrow drops the loaded arrows. **Taking damage interrupts a reload**, so start reloads behind cover or while the area is clear.
 - The loaded count appears at the top-right of the crossbow icon, and the selected ammo count at the bottom-right of bow/crossbow icons.
 - **Multi-Load** raises the cap to 16 at level I and 32 at level II. At level III it becomes **Instant Load**, which removes the magazine and fires directly; the two enchantments are exclusive.
 
-## HUD
+## Inventory and equipment overlay
 
-Chest Rig includes its own HUD; Inventory HUD+ is neither required nor compatible.
+Chest Rig still draws its own ammo HUD and the chest-rig weapon slot beside the hotbar; both
+are part of the rig feature and are hidden during the loading overlay and level-loading
+screens.
 
-- The 27-slot inventory overview is **off by default**. It can be shown above the hotbar in normal or mini scale.
-- The effects HUD replaces the vanilla top-right effect rows and adds duration and amplifier text.
-- Armor and hands/counters are separate movable panels with independent switches.
-- Press `O` to change HUD settings or edit panel positions. Effects and the weapon slot are fixed.
-- HUD layers are hidden during the loading overlay and level-loading screens.
+The optional 27-slot inventory overview, the replacement effect readout and the movable
+armor and hands/counters panels were split out into a separate mod, **Aux HUD**
+(`aux_hud`). Install it alongside Chest Rig to keep the previous HUD layout. Its settings
+are stored in `config/auxhud-hud.json`.
 
-Settings are stored in `config/arrowslot-hud.json`.
+Chest Rig registers its arrow and food counters through the **Aux HUD public counter API**
+(see [AuxHudIntegration.java](src/main/java/com/wlsnb/arrowslot/compat/AuxHudIntegration.java));
+Aux HUD itself has no built-in Chest Rig code. Chest Rig runs normally without Aux HUD; the
+rig arrow and food totals are then simply not shown in a side panel.
+
+With AppleSkin installed, the food counter shows the rig's total nutrition and a cooked
+chicken icon instead of the item count and a bread icon. That AppleSkin check lives in Chest
+Rig, not in Aux HUD.
 
 ## Auto-eating and pickup routing
 
@@ -96,7 +110,8 @@ Settings are stored in `config/arrowslot-hud.json`.
 
 ### Leaves and apples
 
-Breaking leaves without shears or Silk Touch doubles their drop chances. An apple dropped this way has a 20% chance to be a golden apple and a 2.5% chance to be an enchanted golden apple.
+The leaf-drop rules were split out into a separate mod, **Leaf Drops** (`leaf_drops`).
+Without it, leaves keep their vanilla drops.
 
 ## Zero-durability gear
 
@@ -111,8 +126,6 @@ Armor, shields, tiered weapons/tools, bows, crossbows and tridents stay in the w
 ## Configuration and troubleshooting
 
 - **Inventory HUD+ conflict:** remove Inventory HUD+.
-- **HUD missing during loading:** intentional; it returns when the world is ready.
-- **HUD in the wrong place:** press `O` and reset the positions, or delete `config/arrowslot-hud.json`.
 - **Missing class or mixin after an update:** run `gradle clean build` and restart the game.
 
 ## Building from source
@@ -120,6 +133,10 @@ Armor, shields, tiered weapons/tools, bows, crossbows and tridents stay in the w
 - JDK 21
 - Gradle 9.9.1 on `PATH`; no wrapper is included
 - Network access on the first build
+- **Aux HUD is not required to build.** The optional counters integration compiles against
+  signature-only stand-ins in `src/main/java/com/wlsnb/auxhud/api`, which are excluded from the
+  mod jar. If you want to compile against the real API instead, build `AuxHud` so
+  `../AuxHud/build/libs/aux_hud-*.jar` exists, or pass `-Paux_hud_jar=<dir>`.
 
 ```
 gradle build

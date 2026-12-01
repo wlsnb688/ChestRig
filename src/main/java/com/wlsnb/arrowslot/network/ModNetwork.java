@@ -1,7 +1,6 @@
 package com.wlsnb.arrowslot.network;
 
 import com.wlsnb.arrowslot.ammo.AmmoSelection;
-import com.wlsnb.arrowslot.ammo.AmmoSlots;
 import com.wlsnb.arrowslot.equipment.CrossbowMagazine;
 import com.wlsnb.arrowslot.equipment.RigWeaponController;
 import net.minecraft.server.level.ServerPlayer;
@@ -57,7 +56,7 @@ public final class ModNetwork {
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
-            ItemStack weapon = AmmoSlots.getHeldWeapon(player);
+            ItemStack weapon = AmmoSelection.findWeapon(player, payload.resolvedWeaponId());
             if (!weapon.isEmpty()) {
                 if (payload.candidate() < 0) {
                     AmmoSelection.reset(player, weapon);

@@ -5,7 +5,6 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "AnvilMenuMixin",
-    "BonusLevelTableConditionMixin",
     "BowItemMixin",
     "CrossbowItemMixin",
     "EnchantmentHelperMixin",
@@ -23,7 +22,6 @@
   "client": [
     "CreativeModeInventoryScreenMixin",
     "GuiGraphicsMixin",
-    "GuiMixin",
     "InventoryScreenMixin",
     "LocalPlayerMixin",
     "ItemStackTooltipMixin",

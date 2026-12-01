@@ -132,8 +132,43 @@ public final class AmmoSelection {
             return;
         }
         int clamped = Math.max(0, Math.min(AmmoSlots.COUNT - 1, candidate));
+        if (!AmmoSlots.isValidAmmo(weapon, AmmoSlots.get(player, clamped))) {
+            // Never store a candidate the weapon cannot actually fire: it would show a useless
+            // selection in the HUD and make a crossbow reload stop silently on its first bolt.
+            // Echo the resolved value so the client's optimistic entry is corrected.
+            sync(player, id, state(player).selections.getOrDefault(id, AmmoSlots.findDefault(player, weapon)));
+            return;
+        }
         state(player).selections.put(id, clamped);
         sync(player, id, clamped);
+    }
+
+    /**
+     * Finds the weapon stack with this id on the player.
+     *
+     * <p>The ammo selection packet travels with the weapon id rather than relying on the
+     * current main hand, so a selection made while a second bow is in the offhand, or while
+     * the hotbar changes in the same tick, still lands on the weapon the player saw.</p>
+     *
+     * @return the matching stack, or an empty stack when the id is {@code null} or unknown
+     */
+    public static ItemStack findWeapon(Player player, UUID weaponId) {
+        if (weaponId == null) {
+            return AmmoSlots.getHeldWeapon(player);
+        }
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (AmmoSlots.isWeapon(stack) && weaponId.equals(stack.get(ModDataComponents.WEAPON_ID.get()))) {
+                return stack;
+            }
+        }
+        for (int i = 0; i < ChestRig.weaponSlots(player); i++) {
+            ItemStack stack = ChestRig.getWeapon(player, i);
+            if (AmmoSlots.isWeapon(stack) && weaponId.equals(stack.get(ModDataComponents.WEAPON_ID.get()))) {
+                return stack;
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     public static void reset(ServerPlayer player, ItemStack weapon) {
@@ -202,8 +237,9 @@ public final class AmmoSelection {
                 changed = true;
             }
             if (changed) {
-                ChestRig.setWeapon(player, i, stack);
+                ChestRig.trySetWeapon(player, i, stack);
             }
+            state.rigWeapons.add(id);
 
             if (!state.selections.containsKey(id)) {
                 int selected = AmmoSlots.findDefault(player, stack);
@@ -212,13 +248,25 @@ public final class AmmoSelection {
             }
         }
 
+        // Removing a selection is what implements "dropping the weapon or storing it in a
+        // container forgets the choice". When no chestplate is worn the rig weapons are simply
+        // unreachable, so a weapon last seen inside the rig keeps its choice until the player
+        // puts a chestplate back on. Anything else expires immediately.
+        boolean chestplateEquipped = !ChestRig.getChestplate(player).isEmpty();
+
         Iterator<Map.Entry<UUID, Integer>> iterator = state.selections.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<UUID, Integer> entry = iterator.next();
-            if (!seen.contains(entry.getKey())) {
-                iterator.remove();
-                sync(player, entry.getKey(), -1);
+            UUID id = entry.getKey();
+            if (seen.contains(id)) {
+                continue;
             }
+            if (!chestplateEquipped && state.rigWeapons.contains(id)) {
+                continue;
+            }
+            iterator.remove();
+            state.rigWeapons.remove(id);
+            sync(player, id, -1);
         }
     }
 
@@ -231,6 +279,7 @@ public final class AmmoSelection {
         // same object as oldState. Copy into a fresh state instead of clearing itself.
         PlayerState newState = new PlayerState();
         newState.selections.putAll(oldState.selections);
+        newState.rigWeapons.addAll(oldState.rigWeapons);
         STATES.put(PlayerKey.of(to), newState);
     }
 
@@ -282,5 +331,7 @@ public final class AmmoSelection {
 
     private static final class PlayerState {
         private final Map<UUID, Integer> selections = new HashMap<>();
+        /** Weapons last seen inside the equipped chest rig; see {@link #tick}. */
+        private final Set<UUID> rigWeapons = new HashSet<>();
     }
 }
